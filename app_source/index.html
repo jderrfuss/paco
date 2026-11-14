@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Paco</title>
+    <!--
+      stlite runs Python (Pyodide) and Streamlit inside this page, so data
+      files selected in the app are processed locally and never sent to a
+      server. Only the code below is downloaded.
+
+      Must be served over http(s) (e.g. `python3 -m http.server`), not opened as
+      a file:// URL, because app.py is fetched next to this page.
+    -->
+    <style>
+      /* Streamlit draws dropdown menus in pop-ups attached to <body>, outside
+         the area stlite styles, so without this they fall back to Times. */
+      body { font-family: "Source Sans", sans-serif; }
+      /* Paco takes one ZIP. Streamlit still shows an "Add files" (+) button
+         next to the chosen file, which suggests more files can be added
+         (choosing one there would only replace the ZIP). Hide it; the file
+         can still be removed with its × or replaced by dropping another ZIP.
+         If Streamlit renames the label, the + simply reappears. */
+      [data-testid="stFileUploader"] button[aria-label="Add files"] { display: none; }
+      .paco-loading { max-width: 704px; margin: 6rem auto; padding: 0 16px; color: #555; }
+    </style>
+  </head>
+  <body>
+    <!-- Replaced by the app once stlite starts; shown until its script loads. -->
+    <div id="root"><p class="paco-loading">Loading Paco… The first visit downloads about 30 MB, so it can take a while. Later visits are usually faster.</p></div>
+    <noscript><p class="paco-loading">Paco runs in your browser and needs JavaScript enabled.</p></noscript>
+    <script type="module">
+      function loadVerifiedAsset(element, integrity, name) {
+        // Browsers ignore missing or invalid integrity metadata. Require the pin
+        // before adding the element so the browser can reject a mismatch.
+        if (typeof integrity !== "string" || !/^sha384-[A-Za-z0-9+/]{64}$/.test(integrity)) {
+          throw new Error(`Missing or invalid integrity pin for ${name}.`);
+        }
+        element.integrity = integrity;
+        element.crossOrigin = "anonymous";
+        return new Promise((resolve, reject) => {
+          element.addEventListener("load", resolve, { once: true });
+          element.addEventListener("error", () => {
+            reject(new Error(`Could not load or verify ${name}.`));
+          }, { once: true });
+          document.head.append(element);
+        });
+      }
+
+      // The build ID versions app.py and the runtime manifest together, so a
+      // browser cannot combine a cached app.py with a different release. Change
+      // it for every release, and before testing changes in a browser.
+      const build = "2026-11-14.1";
+      const v = "?v=" + build;
+      const root = document.getElementById("root");
+
+      function showStartupError(error) {
+        console.error("Paco startup failed", error);
+        root.innerHTML =
+          '<p class="paco-loading" role="alert">Paco could not start. Reload to try again.</p>';
+      }
+
+      try {
+        const response = await fetch("./runtime-manifest.json" + v);
+        if (!response.ok) throw new Error("Could not read the runtime manifest.");
+        const runtime = await response.json();
+        const stylesheet = document.createElement("link");
+        stylesheet.rel = "stylesheet";
+        stylesheet.href = runtime.stlite.stylesheet;
+        const script = document.createElement("script");
+        script.type = "module";
+        script.src = runtime.stlite.script;
+        await Promise.all([
+          loadVerifiedAsset(stylesheet, runtime.stlite.stylesheet_integrity, "the stlite stylesheet"),
+          loadVerifiedAsset(script, runtime.stlite.script_integrity, "the stlite entry script"),
+        ]);
+        // The verified module is already in the browser's module map. Import
+        // it after the load event to access its exports without another fetch.
+        const { mount } = await import(script.src);
+        const controller = mount(
+          {
+            entrypoint: "app.py",
+            files: {
+              "app.py": { url: "./app.py" + v },
+              // Read by read_build() in app.py for the Source Code link.
+              "paco-build.json": { data: JSON.stringify({ Paco: build, stlite: runtime.stlite.version }) },
+            },
+            requirements: runtime.requirements,
+            // Install these exact pure-Python wheels before micropip resolves
+            // stlite's broader ranges. Exact requirements alone can conflict.
+            prebuiltPackageNames: Object.values(runtime.wheels).map(item => item.url),
+            pyodideUrl: runtime.pyodide_url,
+            streamlitConfig: {
+              // Keep in sync with the "maximum ZIP file size" text in app.py.
+              "server.maxUploadSize": 200,
+              "client.toolbarMode": "viewer",
+              "browser.gatherUsageStats": false,
+            },
+          },
+          root,
+        );
+        // stlite 1.9.2 reports worker startup through its internal kernel.
+        const kernel = controller._kernel;
+        const onWorkerStartupError = (event) => {
+          controller.unmount();
+          showStartupError(event.detail);
+        };
+        kernel?.addEventListener("loadError", onWorkerStartupError, { once: true });
+        kernel?.addEventListener("loadFinished", () => {
+          kernel.removeEventListener("loadError", onWorkerStartupError);
+        }, { once: true });
+      } catch (error) {
+        showStartupError(error);
+      }
+    </script>
+  </body>
+</html>

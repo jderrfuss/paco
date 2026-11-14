@@ -10,6 +10,23 @@ loops and other routines, and remove columns not needed for further analysis.
 > Need to also preprocess your data and calculate mean RTs and accuracies?
 > Try [Francis](https://francis.streamy.psychology.nottingham.ac.uk/).
 
+## Your data stays on your computer
+
+Paco runs entirely inside your web browser. It is a
+[Streamlit](https://streamlit.io/) app that runs in the browser through
+[stlite](https://github.com/whitphx/stlite) and
+[Pyodide](https://pyodide.org/). The ZIP file you select is processed in the
+browser tab and is never uploaded to a server.
+
+At startup, the browser loads the app files from the Paco website (or from
+your own computer, see below). It also downloads a fixed version of the Python
+runtime and packages from jsDelivr and the Python Package Index. Those versions
+are pinned in [`app_source/runtime-manifest.json`](app_source/runtime-manifest.json).
+Paco has been tested in Brave, Safari and Firefox. On at least some Macs
+connected to the University of Nottingham VPN, Firefox cannot reach the Paco
+website. If this happens, use Safari or a Chromium-based browser such as Chrome
+or Brave, or disconnect from the VPN while you use Paco.
+
 ## Features
 
 - **Collate** any number of PsychoPy CSV files from a single ZIP upload (including
@@ -23,19 +40,41 @@ loops and other routines, and remove columns not needed for further analysis.
 - Download the result as a single UTF-8 CSV (BOM included, so Excel reads
   non-ASCII characters correctly).
 
-## Running locally
+The ZIP file can be up to 200 MB (with up to 50 MB per CSV file).
 
-Paco is a single-file [Streamlit](https://streamlit.io/) app.
+## Versions
 
-```bash
-pip install streamlit pandas
-streamlit run app.py
-```
+Each release of Paco is tagged with its build ID (for example `2026-11-14.1`),
+which is also shown at the bottom of the app. To get the exact version you
+used, open the tag on GitHub and download it as a ZIP via
+**Code → Download ZIP**.
 
-Then open the URL Streamlit prints (typically http://localhost:8501).
+The earlier version, which ran on a server rather than in the browser, is
+available under the tag
+[`server-version-final`](https://github.com/jderrfuss/paco/tree/server-version-final).
 
-The maximum upload size is configured in `.streamlit/config.toml`
-(`maxUploadSize`, in MB).
+## Running Paco on your own computer
+
+You can run any version from your own computer instead of the website, for
+example to keep using an exact version. You need Python 3 and a browser. An
+internet connection is still needed at startup to download the runtime.
+
+1. Download and extract this repository (or a tagged version, see above).
+2. Open a terminal in the extracted folder and run:
+
+   ```bash
+   python3 -m http.server 8000 --bind 127.0.0.1 --directory app_source
+   ```
+
+   On Windows, use `py -3` in place of `python3`.
+
+3. Open http://127.0.0.1:8000/ in your browser. Leave the terminal open while
+   you use Paco, and press **Ctrl+C** to stop it.
+
+The page must be served like this. Opening `index.html` directly does not
+work, because the browser blocks it from loading the app files. Keep
+`--bind 127.0.0.1`: without it, the server is reachable from other computers on
+your network. If port 8000 is in use, choose another number.
 
 ## How to cite
 
