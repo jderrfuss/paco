@@ -58,6 +58,16 @@ MAX_OUTPUT_MB = 1000         # size of the download CSV built by "Prepare CSV"
 LOOP_SUFFIX = '.thisN'
 
 
+def format_size(n_bytes):
+    """A file size for messages: KB below 1 MB (at least 1 KB), else MB.
+
+    Showing small files in MB gave "0.0 MB", which looked like an empty file.
+    """
+    if n_bytes < 1024 * 1024:
+        return f"{max(1, round(n_bytes / 1024)):,} KB"
+    return f"{n_bytes / (1024 * 1024):,.1f} MB"
+
+
 
 def is_data_member(filename):
     return filename.lower().endswith('.csv') and not filename.startswith('__MACOSX')
@@ -831,9 +841,8 @@ if st.session_state.get("summary") is not None:
             # (which otherwise looks much like the Prepare button it replaces)
             # and a tab title that shows it from another tab. The title reverts
             # by itself, as the next run starts with the default title again.
-            _csv_mb = len(st.session_state._csv[1]) / (1024 * 1024)
             ready_slot.success(
-                f"✅ **Your CSV is ready** ({_csv_mb:,.1f} MB). "
+                f"✅ **Your CSV is ready** ({format_size(len(st.session_state._csv[1]))}). "
                 "Click **Download CSV** below to save it."
             )
             st.set_page_config(layout="centered",
