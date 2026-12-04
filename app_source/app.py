@@ -20,6 +20,7 @@ import gc
 import json
 import asyncio
 import hashlib
+import warnings  # stlite: see build_csv
 import codecs  # stlite: BOM for the streamed CSV
 from collections import Counter
 
@@ -28,6 +29,14 @@ from collections import Counter
 # (paco_server/app/app.py at commit 9a3b658); "# stlite:" comments mark where
 # and why it differs. docs/history/browser_prototype_2026-10.md has the design
 # notes and measurements.
+
+# stlite: the browser runtime has pandas 3 (stlite 1.13.0, Pyodide 314). pandas
+# 3 reads text into its new `str` dtype (backed by pyarrow in the browser),
+# whose missing values, assignment rules, regexes and astype(str) differ from
+# pandas 2's `object` columns. Paco reads every cell as text (read_member), so
+# keep pandas 2's behaviour, which the released results were made with. The
+# option exists on pandas 2.3.3 too, where False is already the default.
+pd.set_option('future.infer_string', False)
 
 # ==========================================
 # 1. HELPER FUNCTIONS
@@ -416,7 +425,14 @@ async def build_csv(zip_source, summary, kept_names, selected_cols, cols_to_expo
             status, df, _ = read_member(z, f['member'], usecols)
             if status != 'ok':      # it was readable when the ZIP was first read
                 raise RuntimeError(f"'{f['member']}' could not be read a second time.")
-            df.insert(0, name_col, f['name'])
+            # stlite: pandas 3's read_csv keeps one block per column (pandas 2
+            # merged them), so for a file with more than 100 columns insert
+            # warns that the frame is "highly fragmented", and the browser
+            # console gets that warning once per such file. Adding one column
+            # stays cheap and the CSV is the same, so silence just that.
+            with warnings.catch_warnings():
+                warnings.simplefilter('ignore', pd.errors.PerformanceWarning)
+                df.insert(0, name_col, f['name'])
             if selected_cols:
                 present = [c for c in f['loop_cols'] if c in selected_cols]
                 df = df[df[present].notna().any(axis=1).to_numpy()]

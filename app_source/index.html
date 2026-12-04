@@ -23,6 +23,17 @@
          If Streamlit renames the label, the + simply reappears. */
       [data-testid="stFileUploader"] button[aria-label="Add files"] { display: none; }
       .paco-loading { max-width: 704px; margin: 6rem auto; padding: 0 16px; color: #555; }
+      /* Shown by the watchdog below when Paco stops responding. */
+      .paco-unresponsive {
+        position: fixed; top: 0.75rem; left: 50%; transform: translateX(-50%); z-index: 1000100;
+        max-width: min(640px, calc(100vw - 32px)); padding: 0.75rem 1rem; border-radius: 0.5rem;
+        background: #fff4e5; color: #4a2c00; border: 1px solid #f0b357;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18); font-family: "Source Sans", sans-serif; line-height: 1.4;
+      }
+      .paco-unresponsive button {
+        margin-top: 0.5rem; padding: 0.3rem 0.9rem; border-radius: 0.4rem; border: 1px solid #c77d00;
+        background: #ffffff; color: #4a2c00; font: inherit; cursor: pointer;
+      }
     </style>
   </head>
   <body>
@@ -50,9 +61,57 @@
       // The build ID versions app.py and the runtime manifest together, so a
       // browser cannot combine a cached app.py with a different release. Change
       // it for every release, and before testing changes in a browser.
-      const build = "2026-11-14.2";
+      const build = "2026-12-04.1";
       const v = "?v=" + build;
       const root = document.getElementById("root");
+
+      // Paco runs Python in a background worker of this tab. If that worker
+      // dies (Pyodide's fatal error), is suspended by the browser or gets
+      // stuck, the page still takes clicks but nothing answers, and nothing on
+      // the page says so. While the tab is visible, ask the worker for a
+      // trivial Python result every 30 s and when the tab comes back into
+      // view; if no answer arrives within 30 s, say so. The message goes away
+      // by itself as soon as an answer arrives. Reading a ZIP and preparing
+      // the CSV yield to the worker after every file, so they still answer.
+      // The same watchdog as Francis's (francis_browser, build 2026-12-02.1).
+      function startWatchdog(controller, worker) {
+        const PING_INTERVAL = 30000;
+        const NO_REPLY = 30000;
+        let pending = false;
+        let banner = null;
+        function show() {
+          if (banner) return;
+          banner = document.createElement("div");
+          banner.className = "paco-unresponsive";
+          banner.setAttribute("role", "alert");
+          banner.innerHTML =
+            "<strong>Paco is not responding.</strong> It may still be working on a large ZIP file. " +
+            "If this message doesn't go away, reload the page to continue; you will need to " +
+            "choose your ZIP file again.<br>";
+          const reload = document.createElement("button");
+          reload.type = "button";
+          reload.textContent = "Reload page";
+          reload.addEventListener("click", () => location.reload());
+          banner.append(reload);
+          document.body.append(banner);
+        }
+        function hide() {
+          banner?.remove();
+          banner = null;
+        }
+        function ping() {
+          if (pending || document.visibilityState !== "visible") return;
+          pending = true;
+          const timer = setTimeout(show, NO_REPLY);
+          controller.runPython("None").then(
+            () => { clearTimeout(timer); hide(); },
+            () => { clearTimeout(timer); show(); },
+          ).finally(() => { pending = false; });
+        }
+        setInterval(ping, PING_INTERVAL);
+        document.addEventListener("visibilitychange", ping);
+        worker?.addEventListener("error", ping);
+      }
 
       function showStartupError(error) {
         console.error("Paco startup failed", error);
@@ -99,7 +158,7 @@
           },
           root,
         );
-        // stlite 1.9.2 reports worker startup through its internal kernel.
+        // stlite 1.13.0 reports worker startup through its internal kernel.
         const kernel = controller._kernel;
         const onWorkerStartupError = (event) => {
           controller.unmount();
@@ -108,6 +167,7 @@
         kernel?.addEventListener("loadError", onWorkerStartupError, { once: true });
         kernel?.addEventListener("loadFinished", () => {
           kernel.removeEventListener("loadError", onWorkerStartupError);
+          startWatchdog(controller, kernel._worker);
         }, { once: true });
       } catch (error) {
         showStartupError(error);
